@@ -25,7 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.infomaniak.core.legacy.utils.safeNavigate
+import com.infomaniak.core.fragmentnavigation.safelyNavigate
 import com.infomaniak.drive.R
 import com.infomaniak.drive.data.cache.DriveInfosController
 import com.infomaniak.drive.data.cache.FileController
@@ -139,8 +139,15 @@ class SharedWithMeFragment : FileSubTypeListFragment() {
                 }
             }
             else -> {
-                val fileList = fileAdapter.getFileObjectsList(sharedWithMeViewModel.sharedWithMeRealm).ifEmpty { listOf(file) }
-                Utils.displayFile(mainViewModel, findNavController(), file, fileList, isSharedWithMe = true)
+                val fileList = fileAdapter.getFiles().ifEmpty { listOf(file) }
+                Utils.displayFile(
+                    findNavController(),
+                    file,
+                    fileList,
+                    isSharedWithMe = true,
+                    parentFolderId = if (folderId == ROOT_ID) SharedWithMe.id else folderId,
+                    sortType = fileListViewModel.sortType,
+                )
             }
         }
     }
@@ -155,14 +162,14 @@ class SharedWithMeFragment : FileSubTypeListFragment() {
     }
 
     private fun openMaintenanceDialog(driveName: String) {
-        safeNavigate(
+        safelyNavigate(
             R.id.driveMaintenanceBottomSheetFragment,
             DriveMaintenanceBottomSheetDialogArgs(driveName).toBundle()
         )
     }
 
     private fun File.openSharedWithMeFolder() {
-        safeNavigate(
+        safelyNavigate(
             SharedWithMeFragmentDirections.actionSharedWithMeFragmentSelf(
                 folderId = id,
                 folderName = name,

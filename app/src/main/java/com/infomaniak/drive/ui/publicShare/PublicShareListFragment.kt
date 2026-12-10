@@ -32,7 +32,6 @@ import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.infomaniak.core.fragmentnavigation.safelyNavigate
-import com.infomaniak.core.legacy.utils.safeNavigate
 import com.infomaniak.core.legacy.utils.whenResultIsOk
 import com.infomaniak.core.ui.view.utils.SnackbarUtils.showSnackbar
 import com.infomaniak.drive.MainApplication
@@ -174,7 +173,7 @@ class PublicShareListFragment : FileListFragment() {
     private fun onMenuClicked(file: File) {
         if (file.isUsable()) {
             publicShareViewModel.fileClicked = file
-            safeNavigate(R.id.publicShareFileActionsBottomSheet)
+            safelyNavigate(R.id.publicShareFileActionsBottomSheet)
         }
     }
 
@@ -184,7 +183,13 @@ class PublicShareListFragment : FileListFragment() {
             when {
                 file.isFolder() -> openFolder(file)
                 file.isBookmark() -> openBookmark(file)
-                else -> displayFile(file, mainViewModel, fileAdapter)
+                else -> displayFile(
+                    file,
+                    fileAdapter,
+                    parentFolderId = folderId.takeIf { publicShareViewModel.rootSharedFile.value?.isFolder() == true }
+                        ?: Utils.NO_PARENT_FOLDER_ID,
+                    sortType = fileListViewModel.sortType,
+                )
             }
         }
     }
@@ -268,7 +273,7 @@ class PublicShareListFragment : FileListFragment() {
             action = DownloadAction.OPEN_BOOKMARK,
             navigateToDownloadDialog = {
                 Dispatchers.Main {
-                    safeNavigate(
+                    safelyNavigate(
                         resId = R.id.previewDownloadProgressDialog,
                         args = PreviewDownloadProgressDialogArgs(file.name).toBundle(),
                     )
@@ -327,7 +332,7 @@ class PublicShareListFragment : FileListFragment() {
         importButton.setOnClickListener {
             if (AccountUtils.currentDriveId == -1) {
                 trackPublicShareActionEvent(MatomoName.CreateAccountAd)
-                safeNavigate(PublicShareListFragmentDirections.actionPublicShareListFragmentToObtainKDriveAdBottomSheet())
+                safelyNavigate(PublicShareListFragmentDirections.actionPublicShareListFragmentToObtainKDriveAdBottomSheet())
             } else {
                 trackPublicShareActionEvent(MatomoName.BulkSaveToKDrive)
                 Intent(requireActivity(), SaveExternalFilesActivity::class.java).apply {

@@ -18,6 +18,7 @@ plugins {
 }
 
 val appCompileSdk: Int = rootProject.extra["appCompileSdk"] as Int
+val appCompileSdkMinor: Int = rootProject.extra["appCompileSdkMinor"] as Int
 val appTargetSdk: Int = rootProject.extra["appTargetSdk"] as Int
 val appMinSdk: Int = rootProject.extra["appMinSdk"] as Int
 val javaVersion: JavaVersion = rootProject.extra["javaVersion"] as JavaVersion
@@ -27,6 +28,7 @@ android {
     namespace = "com.infomaniak.drive"
 
     compileSdk = appCompileSdk
+    compileSdkMinor = appCompileSdkMinor
 
     ndkVersion = "30.0.14904198"
 
@@ -173,6 +175,7 @@ dependencies {
     implementation(core.infomaniak.core.common)
     implementation(core.infomaniak.core.crossapplogin)
     implementation(core.infomaniak.core.file)
+    implementation(core.infomaniak.core.filetypes)
     implementation(core.infomaniak.core.fragmentnavigation)
     implementation(core.infomaniak.core.inappreview)
     implementation(core.infomaniak.core.inappupdate)
@@ -185,6 +188,7 @@ dependencies {
     implementation(core.infomaniak.core.notifications)
     implementation(core.infomaniak.core.recyclerview)
     implementation(core.infomaniak.core.sentry)
+    implementation(core.infomaniak.core.sharedvalues)
     implementation(core.infomaniak.core.thumbnails)
     implementation(core.infomaniak.core.twofactorauth.back)
     implementation(core.infomaniak.core.twofactorauth.front)

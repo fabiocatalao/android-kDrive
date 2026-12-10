@@ -28,7 +28,7 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.navGraphViewModels
-import com.infomaniak.core.legacy.utils.safeNavigate
+import com.infomaniak.core.fragmentnavigation.safelyNavigate
 import com.infomaniak.core.legacy.utils.setPagination
 import com.infomaniak.drive.R
 import com.infomaniak.drive.data.models.File
@@ -37,6 +37,7 @@ import com.infomaniak.drive.data.models.File.SortTypeUsage
 import com.infomaniak.drive.data.models.SearchFilter
 import com.infomaniak.drive.data.models.SearchFilter.FilterKey
 import com.infomaniak.drive.data.models.UiSettings
+import com.infomaniak.drive.data.models.file.SpecialFolder.Search
 import com.infomaniak.drive.utils.Utils
 import com.infomaniak.drive.utils.getName
 import com.infomaniak.drive.utils.showSnackbar
@@ -189,7 +190,7 @@ class SearchFragment : FileListFragment() {
             onFileClicked = { file ->
                 if (file.isFolder()) {
                     searchViewModel.cancelDownloadFiles()
-                    safeNavigate(
+                    safelyNavigate(
                         SearchFragmentDirections.actionSearchFragmentToFileListFragment(
                             folderId = file.id,
                             folderName = file.name,
@@ -198,8 +199,8 @@ class SearchFragment : FileListFragment() {
                         )
                     )
                 } else {
-                    val fileList = getFileObjectsList(null)
-                    Utils.displayFile(mainViewModel, findNavController(), file, fileList)
+                    val fileList = getFiles()
+                    Utils.displayFile(findNavController(), file, fileList, parentFolderId = Search.id)
                 }
             }
         }
@@ -228,7 +229,7 @@ class SearchFragment : FileListFragment() {
 
     private fun setToolbarListener() {
         binding.toolbar.setOnMenuItemClickListener { menuItem ->
-            (menuItem.itemId == R.id.selectFilters).also { if (it) safeNavigate(R.id.searchFiltersFragment) }
+            (menuItem.itemId == R.id.selectFilters).also { if (it) safelyNavigate(R.id.searchFiltersFragment) }
         }
     }
 
@@ -371,6 +372,8 @@ class SearchFragment : FileListFragment() {
                 swipeRefreshLayout.isRefreshing = false
                 return
             }
+
+            if (isNewSort) searchViewModel.resetSearchPagination()
 
             swipeRefreshLayout.isRefreshing = true
             isDownloading = true

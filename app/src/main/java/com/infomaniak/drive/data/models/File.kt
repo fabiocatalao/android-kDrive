@@ -22,8 +22,8 @@ import android.net.Uri
 import android.os.Parcelable
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import com.infomaniak.core.filetypes.FileType
 import com.infomaniak.core.legacy.utils.contains
-import com.infomaniak.core.legacy.utils.guessMimeType
 import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.drive.R
 import com.infomaniak.drive.data.cache.DriveInfosController
@@ -304,9 +304,9 @@ open class File(
         return IOFile(folder, id.toString())
     }
 
-    fun deleteCaches(context: Context) {
-        if (isOffline) getOfflineFile(context)?.apply { if (exists()) delete() }
-        else getCacheFile(context).apply { if (exists()) delete() }
+    fun deleteCaches(context: Context, userDrive: UserDrive = UserDrive()) {
+        if (isOffline) getOfflineFile(context, userDrive.userId)?.apply { if (exists()) delete() }
+        else getCacheFile(context, userDrive).apply { if (exists()) delete() }
     }
 
     private fun getPublicShareCache(context: Context): IOFile {
@@ -337,7 +337,7 @@ open class File(
 
     fun getWorkerTag() = "${id}_$driveId"
 
-    fun getMimeType(): String = name.guessMimeType()
+    fun getMimeType(): String = FileType.guessMimeTypeFromFileName(name) ?: "*/*"
 
     enum class Type(val value: String) {
         FILE("file"),

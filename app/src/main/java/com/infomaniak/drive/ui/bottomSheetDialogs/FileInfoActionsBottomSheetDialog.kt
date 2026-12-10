@@ -30,12 +30,14 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
+import com.infomaniak.core.fragmentnavigation.safelyNavigate
 import com.infomaniak.core.legacy.utils.getBackNavigationResult
 import com.infomaniak.core.legacy.utils.safeBinding
 import com.infomaniak.core.legacy.utils.safeNavigate
 import com.infomaniak.core.legacy.utils.setBackNavigationResult
 import com.infomaniak.core.legacy.utils.whenResultIsOk
 import com.infomaniak.core.network.utils.ApiErrorCode.Companion.translateError
+import com.infomaniak.core.ui.showToast
 import com.infomaniak.core.ui.view.edgetoedge.EdgeToEdgeBottomSheetDialog
 import com.infomaniak.drive.MatomoDrive.MatomoName
 import com.infomaniak.drive.R
@@ -69,9 +71,6 @@ import com.infomaniak.drive.utils.shareText
 import com.infomaniak.drive.utils.showSnackbar
 import com.infomaniak.drive.views.FileInfoActionsView
 import com.infomaniak.drive.views.FileInfoActionsView.OnItemClickListener.Companion.downloadFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfoActionsView.OnItemClickListener {
 
@@ -129,7 +128,12 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
         getBackNavigationResult<Int>(DownloadAction.OPEN_WITH.value) { context?.openWith(currentFile, navigationArgs.userDrive) }
 
         getBackNavigationResult<Any>(SelectCategoriesFragment.SELECT_CATEGORIES_NAV_KEY) {
-            lifecycleScope.launchWhenResumed { binding.fileInfoActionsView.refreshBottomSheetUi(currentFile) }
+            lifecycleScope.launchWhenResumed {
+                FileController.getFileCategories(currentFile.id, navigationArgs.userDrive)?.let { categories ->
+                    if (!currentFile.isManaged) currentFile.categories = categories
+                    binding.fileInfoActionsView.refreshBottomSheetUi(currentFile)
+                }
+            }
         }
 
         getBackNavigationResult(ColorFolderBottomSheetDialog.COLOR_FOLDER_NAV_KEY, ::updateFolderColor)
@@ -170,7 +174,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
 
     override fun displayInfoClicked() {
         currentFile.apply {
-            safeNavigate(
+            safelyNavigate(
                 FileInfoActionsBottomSheetDialogDirections.actionFileInfoActionsBottomSheetDialogToFileDetailsFragment(
                     fileId = id,
                     userDrive = navigationArgs.userDrive,
@@ -180,7 +184,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
     }
 
     override fun fileRightsClicked() {
-        safeNavigate(
+        safelyNavigate(
             FileInfoActionsBottomSheetDialogDirections.actionFileInfoActionsBottomSheetDialogToFileShareDetailsFragment(
                 fileId = currentFile.id,
             )
@@ -194,7 +198,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
     override fun dropBoxClicked(isDropBox: Boolean, canCreateDropbox: Boolean, drive: Drive) {
         super.dropBoxClicked(isDropBox, canCreateDropbox, drive)
         if (isDropBox) {
-            safeNavigate(
+            safelyNavigate(
                 FileInfoActionsBottomSheetDialogDirections.actionFileInfoActionsBottomSheetDialogToManageDropboxFragment(
                     fileId = currentFile.id,
                     fileName = currentFile.name,
@@ -202,7 +206,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
             )
         } else {
             if (canCreateDropbox) {
-                safeNavigate(
+                safelyNavigate(
                     FileInfoActionsBottomSheetDialogDirections.actionFileInfoActionsBottomSheetDialogToConvertToDropBoxFragment(
                         fileId = currentFile.id,
                         fileName = currentFile.name,
@@ -272,16 +276,20 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
     }
 
     override fun removeOfflineFile(offlineLocalPath: IOFile?, cacheFile: IOFile) {
-        lifecycleScope.launch {
-            if (offlineLocalPath != null) mainViewModel.removeOfflineFile(currentFile, offlineLocalPath, cacheFile)
-            withContext(Dispatchers.Main) {
+        if (offlineLocalPath == null) {
+            showSnackbar(R.string.errorDelete)
+            binding.fileInfoActionsView.onOfflineRemovalFinished(currentFile)
+            return
+        }
+        val appContext = requireContext().applicationContext
+        mainViewModel.removeOfflineFile(currentFile, offlineLocalPath, cacheFile, navigationArgs.userDrive) { success ->
+            if (success) {
                 currentFile.isOffline = false
-                if (findNavController().previousBackStackEntry?.destination?.id == R.id.offlineFileFragment) {
-                    findNavController().popBackStack()
-                } else {
-                    binding.fileInfoActionsView.refreshBottomSheetUi(currentFile)
-                }
                 mainViewModel.updateOfflineFile.value = currentFile.id
+                if (isAdded && view != null) binding.fileInfoActionsView.onOfflineRemovalFinished(currentFile)
+            } else {
+                appContext.showToast(title = appContext.getString(R.string.errorDelete))
+                if (isAdded && view != null) binding.fileInfoActionsView.onOfflineRemovalFinished(currentFile)
             }
         }
     }
@@ -351,7 +359,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
 
     override fun openWith() {
         context?.openWith(ownerFragment = ownerFragment, currentFile = currentFile, userDrive = navigationArgs.userDrive) {
-            safeNavigate(
+            safelyNavigate(
                 FileInfoActionsBottomSheetDialogDirections.actionFileInfoActionsBottomSheetDialogToDownloadProgressDialog(
                     fileId = currentFile.id,
                     fileName = currentFile.name,
@@ -436,7 +444,7 @@ class FileInfoActionsBottomSheetDialog : EdgeToEdgeBottomSheetDialog(), FileInfo
             if (drive.isKSuiteFreeTier) {
                 openKSuiteUpgradeBottomSheet(MatomoName.ColorFolder.value, drive)
             } else {
-                safeNavigate(R.id.colorFolderBottomSheetDialog, ColorFolderBottomSheetDialogArgs(color = color).toBundle())
+                safelyNavigate(R.id.colorFolderBottomSheetDialog, ColorFolderBottomSheetDialogArgs(color = color).toBundle())
             }
         }
     }

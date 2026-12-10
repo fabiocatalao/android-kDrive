@@ -29,11 +29,11 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.navGraphViewModels
 import com.google.android.material.card.MaterialCardView
+import com.infomaniak.core.fragmentnavigation.safelyNavigate
 import com.infomaniak.core.legacy.utils.getBackNavigationResult
 import com.infomaniak.core.legacy.utils.safeBinding
-import com.infomaniak.core.legacy.utils.safeNavigate
-import com.infomaniak.core.legacy.utils.toPx
 import com.infomaniak.core.ui.view.extension.setMargins
+import com.infomaniak.core.ui.view.utils.toPx
 import com.infomaniak.drive.MatomoDrive.MatomoName
 import com.infomaniak.drive.MatomoDrive.trackSearchEvent
 import com.infomaniak.drive.R
@@ -103,10 +103,10 @@ class SearchFiltersFragment : Fragment() {
 
     private fun setDateAndTypeFilters() = with(searchFiltersViewModel) {
         binding.dateFilter.setOnClickListener {
-            safeNavigate(R.id.searchFilterDateDialog, SearchFilterDateBottomSheetDialogArgs(date = date.value).toBundle())
+            safelyNavigate(R.id.searchFilterDateDialog, SearchFilterDateBottomSheetDialogArgs(date = date.value).toBundle())
         }
         binding.typeFilter.setOnClickListener {
-            safeNavigate(R.id.searchFilterTypeDialog, SearchFilterTypeBottomSheetDialogArgs(type = type.value).toBundle())
+            safelyNavigate(R.id.searchFilterTypeDialog, SearchFilterTypeBottomSheetDialogArgs(type = type.value).toBundle())
         }
     }
 
@@ -187,7 +187,7 @@ class SearchFiltersFragment : Fragment() {
             canPutCategoryOnFile = categoryRights.canPutOnFile,
             layoutInflater = layoutInflater,
             onClicked = {
-                safeNavigate(
+                safelyNavigate(
                     SearchFiltersFragmentDirections.actionSearchFiltersFragmentToSelectCategoriesFragment(
                         categories = categories.map { it.id }.toIntArray(),
                         categoriesUsageMode = CategoriesUsageMode.SELECTED_CATEGORIES,
@@ -211,7 +211,7 @@ class SearchFiltersFragment : Fragment() {
     }
 
     private fun MaterialCardView.setupSelection(enabled: Boolean) {
-        strokeWidth = if (enabled) 2.toPx() else 0
+        strokeWidth = if (enabled) 2.toPx(this) else 0
         invalidate()
     }
 }

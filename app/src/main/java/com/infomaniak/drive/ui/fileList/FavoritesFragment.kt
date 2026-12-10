@@ -24,7 +24,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.infomaniak.core.legacy.utils.safeNavigate
+import com.infomaniak.core.fragmentnavigation.safelyNavigate
 import com.infomaniak.drive.R
 import com.infomaniak.drive.data.cache.FileController
 import com.infomaniak.drive.data.models.BulkOperationType
@@ -77,8 +77,10 @@ class FavoritesFragment : FileListFragment() {
                 if (file.isFolder()) {
                     file.openFavoriteFolder()
                 } else {
-                    val fileList = getFileObjectsList(mainViewModel.realm)
-                    Utils.displayFile(mainViewModel, findNavController(), file, fileList)
+                    val fileList = getFiles()
+                    Utils.displayFile(
+                        findNavController(), file, fileList, parentFolderId = folderId, sortType = fileListViewModel.sortType,
+                    )
                 }
             }
         }
@@ -86,7 +88,7 @@ class FavoritesFragment : FileListFragment() {
 
     private fun File.openFavoriteFolder() {
         fileListViewModel.cancelDownloadFiles()
-        safeNavigate(FavoritesFragmentDirections.actionFavoritesFragmentSelf(navigationArgs.userDrive, id, name))
+        safelyNavigate(FavoritesFragmentDirections.actionFavoritesFragmentSelf(navigationArgs.userDrive, id, name))
     }
 
     private fun setupMultiSelectLayout() {

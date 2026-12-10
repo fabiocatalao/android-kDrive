@@ -24,7 +24,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import androidx.viewbinding.ViewBinding
 import com.google.android.material.checkbox.MaterialCheckBox
-import com.infomaniak.core.legacy.utils.capitalizeFirstChar
+import com.infomaniak.core.common.extensions.capitalizeFirstChar
 import com.infomaniak.core.legacy.views.LoaderAdapter
 import com.infomaniak.core.common.utils.format
 import com.infomaniak.drive.R
@@ -199,10 +199,10 @@ class GalleryAdapter(
         return addItemList
     }
 
-    fun addDuplicatedImages() {
+    fun addDuplicatedImages(files: List<File>) {
         var newestSectionTitle = itemList.firstOrNull()
         var index = 1
-        for (file in duplicatedList) {
+        for (file in files) {
             galleryList.add(0, file)
 
             val sectionTitle = file.getSectionTitle()
@@ -219,7 +219,6 @@ class GalleryAdapter(
             itemList.add(index++, file)
         }
 
-        duplicatedList.clear()
     }
 
     fun updatePeriod(newPeriod: GalleryPeriod) {

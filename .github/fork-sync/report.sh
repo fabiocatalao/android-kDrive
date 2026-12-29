@@ -9,6 +9,9 @@
 #            schedule doesn't pile up comments.
 #   success  Closes the open issue, if any.
 #
+# When the repository has issues disabled (the default for forks), a failure is reported on the
+# workflow run's summary page instead.
+#
 # Environment, set by the workflow: GH_TOKEN, ISSUE_LABEL, FLAVOR, the GITHUB_* defaults, the
 # outcome of each workflow step (SYNC_OUTCOME, PLAN_OUTCOME, BUILD_OUTCOME, PUSH_OUTCOME,
 # RELEASE_OUTCOME), and the outputs of sync.sh (TARGET, TARGET_SHA, REBASED, CONFLICT_COMMIT,
@@ -35,7 +38,7 @@ local_fix_steps() { # local_fix_steps <step that reproduces the problem>
     echo "git push --force-with-lease origin main"
     echo "$fence"
     echo
-    echo "The push runs the workflow again; when it succeeds it publishes a release and closes this issue."
+    echo "The push runs the workflow again; when it succeeds it publishes a release."
 }
 
 report_failure() {
@@ -91,6 +94,12 @@ report_failure() {
     else
         title="Fork sync failed"
         body="The fork-sync workflow failed: see the [workflow run]($run_url)."
+    fi
+
+    if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]]; then
+        printf '## %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"
+        echo "::error::$title. How to fix it: see the summary of $run_url"
+        return
     fi
 
     local existing number existing_title

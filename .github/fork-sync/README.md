@@ -10,7 +10,8 @@ This fork is Infomaniak's kDrive plus a few commits of its own. The
 - **On pull requests to `main`**, it only builds; the APK is attached to the run as an artifact.
 - If a commit doesn't rebase cleanly, or the result doesn't build, `main` is left untouched and an issue
   labelled `fork-sync` is opened and assigned to you, with the commands to fix it. The next successful build
-  closes it.
+  closes it. If issues are disabled (Settings → General → Features), the same instructions are shown on the
+  summary page of the failed run instead.
 
 `main` is rewritten every time upstream publishes a release, so update your clone with `git pull --rebase`.
 

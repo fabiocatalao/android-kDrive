@@ -202,6 +202,7 @@ open class File(
             else -> when {
                 isFolder() -> ExtensionType.FOLDER
                 isBookmark() -> ExtensionType.URL
+                isHeif() -> ExtensionType.IMAGE
                 else -> ExtensionType.UNKNOWN
             }
         }
@@ -241,6 +242,8 @@ open class File(
         val extension = name.substringAfterLast('.')
         return if (extension == name) null else ".$extension"
     }
+
+    fun isHeif(): Boolean = getFileExtension()?.lowercase() in HEIF_EXTENSIONS
 
     fun isBookmark() = name.isUrlFile() || name.isWeblocFile()
 
@@ -542,6 +545,8 @@ open class File(
         const val IS_PRIVATE_SPACE = "is_private_space"
         const val DOWNLOAD_CACHE_DIRECTORY = "cloud_storage"
         const val PREVIEW_CACHE_DIRECTORY = "converted_pdf"
+
+        private val HEIF_EXTENSIONS = setOf(".heic", ".heif", ".hif")
 
         /**
          * This method is here, and not directly a class method in the File class, because of a supposed Realm bug.

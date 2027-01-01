@@ -27,9 +27,9 @@ import com.google.android.material.checkbox.MaterialCheckBox
 import com.infomaniak.core.common.extensions.capitalizeFirstChar
 import com.infomaniak.core.common.utils.format
 import com.infomaniak.drive.R
-import com.infomaniak.drive.data.api.ApiRoutes
 import com.infomaniak.drive.data.models.ExtensionType
 import com.infomaniak.drive.data.models.File
+import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.databinding.CardviewGalleryBinding
 import com.infomaniak.drive.databinding.TitleRecyclerSectionBinding
 import com.infomaniak.drive.ui.fileList.multiSelect.MultiSelectManager
@@ -108,7 +108,7 @@ class GalleryAdapter(
         root.stop()
         videoViews.isVisible = file.getFileType() == ExtensionType.VIDEO
         preview.apply {
-            loadAny(ApiRoutes.getThumbnailUrl(file))
+            loadAny(file.getThumbnailData())
             contentDescription = file.name
         }
     }

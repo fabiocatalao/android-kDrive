@@ -31,11 +31,12 @@ import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import androidx.viewbinding.ViewBinding
 import coil3.load
 import com.infomaniak.drive.R
-import com.infomaniak.drive.data.api.ApiRoutes
 import com.infomaniak.drive.data.models.DriveUser
 import com.infomaniak.drive.data.models.ExtensionType
 import com.infomaniak.drive.data.models.File
 import com.infomaniak.drive.data.models.FileActivity
+import com.infomaniak.drive.data.models.coil.canHaveThumbnail
+import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.databinding.CardviewHomeFileActivityBinding
 import com.infomaniak.drive.databinding.EmptyIconLayoutBinding
 import com.infomaniak.drive.databinding.ItemLastActivitiesSubtitleBinding
@@ -186,10 +187,10 @@ class LastActivitiesAdapter : LoaderAdapter<FileActivity>() {
     }
 
     private fun File?.loadPreview(imageView: ImageView, iconViewBinding: EmptyIconLayoutBinding) {
-        if (this?.hasThumbnail == true && getFileType() == ExtensionType.IMAGE || this?.getFileType() == ExtensionType.VIDEO) {
+        if (this?.canHaveThumbnail() == true && getFileType() == ExtensionType.IMAGE || this?.getFileType() == ExtensionType.VIDEO) {
             iconViewBinding.root.isGone = true
             imageView.isVisible = true
-            imageView.loadAny(ApiRoutes.getThumbnailUrl(file = this), getFileType().icon)
+            imageView.loadAny(getThumbnailData(), getFileType().icon)
         } else {
             imageView.isGone = true
             iconViewBinding.root.isVisible = true

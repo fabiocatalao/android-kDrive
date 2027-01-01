@@ -42,9 +42,10 @@ import com.infomaniak.core.common.utils.format
 import com.infomaniak.core.fragmentnavigation.safeBinding
 import com.infomaniak.core.ui.view.extension.setMargins
 import com.infomaniak.drive.R
-import com.infomaniak.drive.data.api.ApiRoutes
 import com.infomaniak.drive.data.cache.FileController
 import com.infomaniak.drive.data.models.File
+import com.infomaniak.drive.data.models.coil.canHaveThumbnail
+import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.databinding.FragmentFileDetailsBinding
 import com.infomaniak.drive.extensions.onApplyWindowInsetsListener
 import com.infomaniak.drive.utils.TabViewPagerUtils
@@ -132,7 +133,7 @@ class FileDetailsFragment : FileDetailsSubFragment() {
 
     private fun setFile(file: File) {
         fileDetailsViewModel.currentFile.value = file
-        requireActivity().window.lightStatusBar(context?.isNightModeEnabled() == false && !file.hasThumbnail)
+        requireActivity().window.lightStatusBar(context?.isNightModeEnabled() == false && !file.canHaveThumbnail())
         binding.subtitleToolbar.apply {
             title.text = file.name
             subTitle.text = file.getLastModifiedAt().format(getString(R.string.allLastModifiedFilePattern))
@@ -153,13 +154,13 @@ class FileDetailsFragment : FileDetailsSubFragment() {
 
                     // If in Light mode, change the status icons color to match the background.
                     // If in Dark mode, the icons stay white all along, no need to check.
-                    if (!root.context.isNightModeEnabled() && file.hasThumbnail) activity?.window?.lightStatusBar(!isExpanded)
+                    if (!root.context.isNightModeEnabled() && file.canHaveThumbnail()) activity?.window?.lightStatusBar(!isExpanded)
                 }
             }
         })
 
-        if (file.hasThumbnail) {
-            collapsingBackground.loadAny(ApiRoutes.getThumbnailUrl(file))
+        if (file.canHaveThumbnail()) {
+            collapsingBackground.loadAny(file.getThumbnailData())
         } else {
             appBar.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.background))
             val titleColor = ContextCompat.getColor(requireContext(), R.color.title)

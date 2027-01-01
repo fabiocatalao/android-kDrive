@@ -25,6 +25,7 @@ data class HeifThumbnail(
     val serverUrl: String,
     val hasServerThumbnail: Boolean,
     val originalUrl: String,
+    val originalSize: Long?,
     val lastModifiedAt: Long,
     val isPublicShared: Boolean,
 ) {
@@ -40,10 +41,14 @@ fun File.getThumbnailData(): Any {
         serverUrl = serverUrl,
         hasServerThumbnail = hasThumbnail,
         originalUrl = ApiRoutes.getDownloadFileUrl(file = this),
+        originalSize = size,
         lastModifiedAt = lastModifiedAt,
         isPublicShared = isPublicShared(),
     )
 }
+
+/** If true, [getThumbnailData] gives something to display, although it can still fail. */
+fun File.canHaveThumbnail(): Boolean = hasThumbnail || canExtractThumbnail()
 
 /** The content of trashed files can't be downloaded. */
 fun File.canExtractThumbnail(): Boolean = isHeif() && !isFolder() && !isFromUploads && !isTrashed()

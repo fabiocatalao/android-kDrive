@@ -56,6 +56,81 @@ class HeifThumbnailExtractorTest {
     }
 
     @Test
+    fun onlyOneReadIsNeededOnceTheLayoutIsKnown() = runTest {
+        val layout = HeifLayout()
+        val first = FakeSource(heic(indexFirst = false, items = listOf(thumbnailItem(2, thumbnail, 512)), picture = picture))
+        HeifThumbnailExtractor(first, first.size, layout).extract()
+
+        // Another picture from the same phone, whose thumbnail is a bit bigger
+        val otherThumbnail = ByteArray(25_000) { (it % 13).toByte() }
+        val items = listOf(thumbnailItem(2, otherThumbnail, 512))
+        val second = FakeSource(heic(indexFirst = false, items, picture = ByteArray(3_000_000)))
+
+        assertContainsOnly(otherThumbnail, HeifThumbnailExtractor(second, second.size, layout).extract())
+        assertEquals(1, second.reads.size)
+        assertTrue(second.bytesRead < 64 * 1_024, "${second.bytesRead}")
+    }
+
+    @Test
+    fun aMuchBiggerThumbnailThanThePreviousOneIsStillFound() = runTest {
+        val layout = HeifLayout()
+        val first = FakeSource(heic(indexFirst = false, items = listOf(thumbnailItem(2, ByteArray(100), 512)), picture = picture))
+        HeifThumbnailExtractor(first, first.size, layout).extract()
+
+        val bigThumbnail = ByteArray(100_000) { (it % 13).toByte() }
+        val items = listOf(thumbnailItem(2, bigThumbnail, 512))
+        val second = FakeSource(heic(indexFirst = false, items, picture))
+
+        assertContainsOnly(bigThumbnail, HeifThumbnailExtractor(second, second.size, layout).extract())
+        assertEquals(2, second.reads.size)
+    }
+
+    @Test
+    fun filesFromDifferentPhonesCanBeMixed() = runTest {
+        val layout = HeifLayout()
+        val readsCounts = listOf(false, true, true, false, false).map { indexFirst ->
+            val items = listOf(thumbnailItem(2, thumbnail, 512))
+            val source = FakeSource(heic(indexFirst, items, picture))
+            assertContainsOnly(thumbnail, HeifThumbnailExtractor(source, source.size, layout).extract())
+            source.reads.size
+        }
+
+        // The end of the second file is read for nothing, which isn't repeated for the third one
+        assertTrue(readsCounts[1] <= 3 && readsCounts[2] <= 2, "$readsCounts")
+        assertEquals(1, readsCounts[4], "$readsCounts")
+    }
+
+    @Test
+    fun theIndexOfAVideoAtTheEndIsIgnored() = runTest {
+        // Motion photo: the picture is followed by a video, that also has a "meta" box
+        val videoMeta = box("meta") { writeInt(0).write(box("hdlr") { writeInt(0).writeInt(0).writeUtf8("mdir").write(ByteArray(13)) }) }
+        val layout = HeifLayout()
+        val items = listOf(thumbnailItem(2, thumbnail, 512))
+        val first = FakeSource(heic(indexFirst = false, items, picture))
+        HeifThumbnailExtractor(first, first.size, layout).extract()
+
+        val second = FakeSource(heic(indexFirst = false, items, picture) + ByteArray(3_000_000) + videoMeta.toByteArray())
+        assertContainsOnly(thumbnail, HeifThumbnailExtractor(second, second.size, layout).extract())
+
+        // And this exception doesn't change anything for the next files
+        val third = FakeSource(heic(indexFirst = false, items, picture))
+        assertContainsOnly(thumbnail, HeifThumbnailExtractor(third, third.size, layout).extract())
+        assertEquals(1, third.reads.size)
+    }
+
+    @Test
+    fun aWrongFileSizeIsHarmless() = runTest {
+        val items = listOf(thumbnailItem(2, thumbnail, 512))
+        val file = heic(indexFirst = false, items, picture)
+        listOf(-5_000, 5_000, 1_000_000).forEach { difference ->
+            val layout = HeifLayout()
+            val first = FakeSource(file)
+            HeifThumbnailExtractor(first, first.size, layout).extract()
+            assertContainsOnly(thumbnail, HeifThumbnailExtractor(FakeSource(file), first.size + difference, layout).extract())
+        }
+    }
+
+    @Test
     fun smallestGoodEnoughThumbnailIsPicked() = runTest {
         val items = listOf(
             thumbnailItem(2, ByteArray(300) { 1 }, 1_616),
@@ -116,13 +191,18 @@ class HeifThumbnailExtractorTest {
         listOf(true, false).forEach { indexFirst ->
             val items = listOf(thumbnailItem(2, smallThumbnail, 320))
             val file = heic(indexFirst, items, picture = ByteArray(50))
+            // As if the previous file had everything at the end
+            fun layout() = HeifLayout().apply { update(fileSize = 1_000_000, firstNeededByte = 999_000) }
 
             file.indices.forEach { length ->
                 HeifThumbnailExtractor(FakeSource(file.copyOf(length))).extract()
+                HeifThumbnailExtractor(FakeSource(file.copyOf(length)), length.toLong(), layout()).extract()
             }
             file.indices.forEach { index ->
                 listOf(0x00, 0x01, 0x7F, 0xFF).forEach { value ->
-                    HeifThumbnailExtractor(FakeSource(file.copyOf().also { it[index] = value.toByte() })).extract()
+                    val corruptedFile = file.copyOf().also { it[index] = value.toByte() }
+                    HeifThumbnailExtractor(FakeSource(corruptedFile)).extract()
+                    HeifThumbnailExtractor(FakeSource(corruptedFile), file.size.toLong(), layout()).extract()
                 }
             }
         }
@@ -147,6 +227,7 @@ class HeifThumbnailExtractorTest {
     private class FakeSource(private val content: ByteArray) : ByteRangeSource {
         val reads = mutableListOf<Pair<Long, Int>>()
         var bytesRead = 0
+        val size get() = content.size.toLong()
 
         override suspend fun read(offset: Long, length: Int): ByteArray {
             reads += offset to length
@@ -201,6 +282,7 @@ class HeifThumbnailExtractorTest {
 
     private fun meta(items: List<Item>, dataOffset: Int) = box("meta") {
         writeInt(0)
+        write(box("hdlr") { writeInt(0).writeInt(0).writeUtf8("pict").write(ByteArray(13)) })
         write(box("pitm") { writeInt(0).writeShort(1) })
         write(
             box("iinf") {

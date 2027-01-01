@@ -38,6 +38,8 @@ import com.infomaniak.core.fragmentnavigation.safeBinding
 import com.infomaniak.drive.MainApplication
 import com.infomaniak.drive.data.api.ApiRoutes
 import com.infomaniak.drive.data.models.coil.ImageLoaderType
+import com.infomaniak.drive.data.models.coil.getThumbnailData
+import com.infomaniak.drive.data.models.coil.thumbnailData
 import com.infomaniak.drive.databinding.FragmentPreviewOthersBinding
 import com.infomaniak.drive.databinding.FragmentPreviewPictureBinding
 import com.infomaniak.drive.ui.BasePreviewSliderFragment.Companion.openWithClicked
@@ -149,7 +151,7 @@ class PreviewPictureFragment : PreviewFragment() {
 
     private fun buildThumbnailPreviewRequest(): ImageRequest {
         return ImageRequest.Builder(requireContext())
-            .data(ApiRoutes.getThumbnailUrl(file))
+            .thumbnailData(file.getThumbnailData())
             .listener(previewRequestListener(isPreviewRequest = false))
             .build()
     }

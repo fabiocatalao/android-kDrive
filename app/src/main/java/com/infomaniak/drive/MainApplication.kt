@@ -55,6 +55,7 @@ import com.infomaniak.drive.data.api.ErrorCode
 import com.infomaniak.drive.data.documentprovider.CloudStorageProvider.Companion.initRealm
 import com.infomaniak.drive.data.models.File
 import com.infomaniak.drive.data.models.UiSettings
+import com.infomaniak.drive.data.models.coil.HeifThumbnailFetcher
 import com.infomaniak.drive.data.models.coil.ImageLoaderType
 import com.infomaniak.drive.data.services.DeviceInfoUpdateWorker
 import com.infomaniak.drive.data.services.MqttClientWrapper
@@ -226,7 +227,14 @@ open class MainApplication : Application(), SingletonImageLoader.Factory, Defaul
             GifDecoder.Factory()
         }
 
-        return ImageLoaderProvider.newImageLoader(applicationContext, tokenInterceptorListener, customFactories = listOf(factory))
+        val imageLoader =
+            ImageLoaderProvider.newImageLoader(applicationContext, tokenInterceptorListener, customFactories = listOf(factory))
+
+        return if (imageLoaderType is ImageLoaderType.SpecificUser) {
+            imageLoader.newBuilder().apply { extras[HeifThumbnailFetcher.userIdKey] = imageLoaderType.userId }.build()
+        } else {
+            imageLoader
+        }
     }
 
     private val refreshTokenError: (User) -> Unit = { user ->

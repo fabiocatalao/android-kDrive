@@ -97,6 +97,7 @@ import com.infomaniak.drive.data.models.FileCategory
 import com.infomaniak.drive.data.models.FileListNavigationType
 import com.infomaniak.drive.data.models.Shareable
 import com.infomaniak.drive.data.models.UserDrive
+import com.infomaniak.drive.data.models.coil.thumbnailData
 import com.infomaniak.drive.data.models.drive.Category
 import com.infomaniak.drive.data.models.drive.Drive
 import com.infomaniak.drive.data.models.file.SpecialFolder.SharedWithMe
@@ -149,6 +150,7 @@ fun ImageView.loadAny(
         error(errorRes)
         fallback(errorRes)
         placeholder(R.drawable.placeholder)
+        thumbnailData(data)
     }
 }
 

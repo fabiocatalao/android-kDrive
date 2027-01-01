@@ -40,11 +40,12 @@ import com.infomaniak.core.common.utils.format
 import com.infomaniak.core.ui.view.extension.setMargins
 import com.infomaniak.core.ui.view.utils.toPx
 import com.infomaniak.drive.R
-import com.infomaniak.drive.data.api.ApiRoutes
 import com.infomaniak.drive.data.cache.DriveInfosController
 import com.infomaniak.drive.data.models.ExtensionType
 import com.infomaniak.drive.data.models.File
 import com.infomaniak.drive.data.models.File.VisibilityType
+import com.infomaniak.drive.data.models.coil.canExtractThumbnail
+import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.data.models.drive.Category
 import com.infomaniak.drive.databinding.CardviewFileGridBinding
 import com.infomaniak.drive.databinding.CardviewFolderGridBinding
@@ -151,9 +152,9 @@ private fun ImageView.displayFileIcon(
     val isGraphic = fileType == ExtensionType.IMAGE || fileType == ExtensionType.VIDEO
 
     when {
-        file.hasThumbnail && (isGrid || isGraphic) -> {
+        (file.hasThumbnail || file.canExtractThumbnail()) && (isGrid || isGraphic) -> {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            loadAny(ApiRoutes.getThumbnailUrl(file), fileType.icon, imageLoader)
+            loadAny(file.getThumbnailData(), fileType.icon, imageLoader)
         }
         file.isFromUploads && isGraphic -> {
             scaleType = ImageView.ScaleType.CENTER_CROP

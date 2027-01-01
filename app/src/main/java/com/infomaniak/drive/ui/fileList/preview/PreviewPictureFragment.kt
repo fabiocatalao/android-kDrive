@@ -126,17 +126,26 @@ class PreviewPictureFragment : PreviewFragment() {
     private fun loadImage() {
         val thumbnailPreviewRequest = buildThumbnailPreviewRequest()
         val offlineFile = if (file.isOffline) getOfflineFile() else null
+        val originalUrl = ApiRoutes.getDownloadFileUrl(file)
+        val previewUrl = ApiRoutes.getImagePreviewUrl(file)
+        // What to display, by order of preference.
         // The server can't always generate a preview of HEIC pictures, but Android can decode the original file by itself.
-        val originalRequest = if (offlineFile == null && file.isHeif()) buildOriginalRequest() else null
-        val previewRequest = buildPreviewRequest(offlineFile, hasFallback = originalRequest != null)
+        val sources = when {
+            offlineFile != null -> listOf(offlineFile)
+            !file.isHeif() -> listOf(previewUrl)
+            file.hasThumbnail -> listOf(previewUrl, originalUrl)
+            else -> listOf(originalUrl, previewUrl)
+        }
         val imageLoader = getImageLoader()
 
         // The network observer can ask for a reload while the picture is still loading, don't download it twice.
         loadImageJob?.cancel()
         loadImageJob = viewLifecycleOwner.lifecycleScope.launch {
             imageLoader.execute(thumbnailPreviewRequest)
-            val previewResult = imageLoader.execute(previewRequest)
-            if (previewResult is ErrorResult && originalRequest != null) imageLoader.execute(originalRequest)
+            sources.forEachIndexed { index, source ->
+                val request = buildPreviewRequest(source, hasFallback = index < sources.lastIndex)
+                if (imageLoader.execute(request) is SuccessResult) return@launch
+            }
         }
     }
 
@@ -156,17 +165,11 @@ class PreviewPictureFragment : PreviewFragment() {
             .build()
     }
 
-    private fun buildPreviewRequest(offlineFile: IOFile?, hasFallback: Boolean): ImageRequest {
+    /** @param source A file or a URL. */
+    private fun buildPreviewRequest(source: Any, hasFallback: Boolean): ImageRequest {
         return ImageRequest.Builder(requireContext())
-            .data(offlineFile ?: ApiRoutes.getImagePreviewUrl(file))
+            .data(source)
             .listener(previewRequestListener(isPreviewRequest = true, hasFallback = hasFallback))
-            .build()
-    }
-
-    private fun buildOriginalRequest(): ImageRequest {
-        return ImageRequest.Builder(requireContext())
-            .data(ApiRoutes.getDownloadFileUrl(file))
-            .listener(previewRequestListener(isPreviewRequest = true))
             .build()
     }
 

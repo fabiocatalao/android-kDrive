@@ -43,6 +43,7 @@ import com.infomaniak.drive.databinding.FragmentPreviewPictureBinding
 import com.infomaniak.drive.ui.BasePreviewSliderFragment.Companion.openWithClicked
 import com.infomaniak.drive.ui.BasePreviewSliderFragment.Companion.toggleFullscreen
 import com.infomaniak.drive.utils.IOFile
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class PreviewPictureFragment : PreviewFragment() {
@@ -59,8 +60,10 @@ class PreviewPictureFragment : PreviewFragment() {
         }
     }
     private var isPreviewLoaded = false
+    private var loadImageJob: Job? = null
 
-    private fun previewRequestListener(isPreviewRequest: Boolean) = object : ImageRequest.Listener {
+    /** @param hasFallback If true, an error keeps what is currently displayed, because another request will follow. */
+    private fun previewRequestListener(isPreviewRequest: Boolean, hasFallback: Boolean = false) = object : ImageRequest.Listener {
         override fun onStart(request: ImageRequest) = binding.onPreviewRequestStart()
 
         override fun onSuccess(request: ImageRequest, result: SuccessResult) {
@@ -70,7 +73,7 @@ class PreviewPictureFragment : PreviewFragment() {
 
         override fun onError(request: ImageRequest, result: ErrorResult) {
             if (isPreviewRequest) isPreviewLoaded = false
-            binding.onPreviewRequestError()
+            if (!hasFallback) binding.onPreviewRequestError()
         }
     }
 
@@ -120,12 +123,18 @@ class PreviewPictureFragment : PreviewFragment() {
 
     private fun loadImage() {
         val thumbnailPreviewRequest = buildThumbnailPreviewRequest()
-        val previewRequest = buildPreviewRequest()
+        val offlineFile = if (file.isOffline) getOfflineFile() else null
+        // The server can't always generate a preview of HEIC pictures, but Android can decode the original file by itself.
+        val originalRequest = if (offlineFile == null && file.isHeif()) buildOriginalRequest() else null
+        val previewRequest = buildPreviewRequest(offlineFile, hasFallback = originalRequest != null)
         val imageLoader = getImageLoader()
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        // The network observer can ask for a reload while the picture is still loading, don't download it twice.
+        loadImageJob?.cancel()
+        loadImageJob = viewLifecycleOwner.lifecycleScope.launch {
             imageLoader.execute(thumbnailPreviewRequest)
-            imageLoader.execute(previewRequest)
+            val previewResult = imageLoader.execute(previewRequest)
+            if (previewResult is ErrorResult && originalRequest != null) imageLoader.execute(originalRequest)
         }
     }
 
@@ -145,11 +154,16 @@ class PreviewPictureFragment : PreviewFragment() {
             .build()
     }
 
-    private fun buildPreviewRequest(): ImageRequest {
-        val offlineFile = if (file.isOffline) getOfflineFile() else null
-
+    private fun buildPreviewRequest(offlineFile: IOFile?, hasFallback: Boolean): ImageRequest {
         return ImageRequest.Builder(requireContext())
             .data(offlineFile ?: ApiRoutes.getImagePreviewUrl(file))
+            .listener(previewRequestListener(isPreviewRequest = true, hasFallback = hasFallback))
+            .build()
+    }
+
+    private fun buildOriginalRequest(): ImageRequest {
+        return ImageRequest.Builder(requireContext())
+            .data(ApiRoutes.getDownloadFileUrl(file))
             .listener(previewRequestListener(isPreviewRequest = true))
             .build()
     }

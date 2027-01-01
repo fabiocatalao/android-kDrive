@@ -35,7 +35,6 @@ import coil3.imageLoader
 import coil3.load
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.infomaniak.core.common.FormatterFileSize.formatShortFileSize
-import com.infomaniak.core.thumbnails.ThumbnailsUtils.getLocalThumbnail
 import com.infomaniak.core.common.utils.format
 import com.infomaniak.core.ui.view.extension.setMargins
 import com.infomaniak.core.ui.view.utils.toPx
@@ -44,7 +43,8 @@ import com.infomaniak.drive.data.cache.DriveInfosController
 import com.infomaniak.drive.data.models.ExtensionType
 import com.infomaniak.drive.data.models.File
 import com.infomaniak.drive.data.models.File.VisibilityType
-import com.infomaniak.drive.data.models.coil.canExtractThumbnail
+import com.infomaniak.drive.data.models.coil.LocalThumbnail
+import com.infomaniak.drive.data.models.coil.canHaveThumbnail
 import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.data.models.drive.Category
 import com.infomaniak.drive.databinding.CardviewFileGridBinding
@@ -54,11 +54,7 @@ import com.infomaniak.drive.databinding.ItemFileBinding
 import com.infomaniak.drive.ui.fileList.FileListFragment.Companion.MAX_DISPLAYED_CATEGORIES
 import com.infomaniak.drive.views.CategoryIconView
 import com.infomaniak.drive.views.ProgressLayoutView
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 suspend fun ItemFileBinding.setFileItem(
     file: File,
@@ -152,19 +148,18 @@ private fun ImageView.displayFileIcon(
     val isGraphic = fileType == ExtensionType.IMAGE || fileType == ExtensionType.VIDEO
 
     when {
-        (file.hasThumbnail || file.canExtractThumbnail()) && (isGrid || isGraphic) -> {
+        file.canHaveThumbnail() && (isGrid || isGraphic) -> {
             scaleType = ImageView.ScaleType.CENTER_CROP
             loadAny(file.getThumbnailData(), fileType.icon, imageLoader)
         }
         file.isFromUploads && isGraphic -> {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            CoroutineScope(Dispatchers.IO).launch {
-                val isVideo = file.getMimeType().contains("video")
-                val bitmap = context.getLocalThumbnail(fileUri = file.path.toUri(), isVideo = isVideo, thumbnailSize = 100)
-                withContext(Dispatchers.Main) {
-                    if (isVisible && context != null) loadAny(bitmap, fileType.icon)
-                }
-            }
+            val thumbnail = LocalThumbnail(
+                uri = file.path.toUri(),
+                isVideo = fileType == ExtensionType.VIDEO,
+                isHeif = file.isHeif(),
+            )
+            loadAny(thumbnail, fileType.icon, imageLoader)
         }
         else -> {
             scaleType = ImageView.ScaleType.CENTER

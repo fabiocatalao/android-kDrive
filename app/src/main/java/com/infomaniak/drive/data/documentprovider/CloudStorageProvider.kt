@@ -56,6 +56,10 @@ import com.infomaniak.drive.data.cache.FolderFilesProvider
 import com.infomaniak.drive.data.models.File
 import com.infomaniak.drive.data.models.UploadFile
 import com.infomaniak.drive.data.models.UserDrive
+import com.infomaniak.drive.data.models.coil.HeifThumbnail
+import com.infomaniak.drive.data.models.coil.HeifThumbnailFetcher.Companion.extractFromOriginal
+import com.infomaniak.drive.data.models.coil.canHaveThumbnail
+import com.infomaniak.drive.data.models.coil.getThumbnailData
 import com.infomaniak.drive.utils.AccountUtils
 import com.infomaniak.drive.utils.CacheFileLocks
 import com.infomaniak.drive.utils.DownloadOfflineFileManager
@@ -458,6 +462,7 @@ class CloudStorageProvider : DocumentsProvider() {
         val name = "${fileId}_${file.name}"
         val outputFile = IOFile(outputFolder, name)
         val thumbnailUrl = ApiRoutes.getThumbnailUrl(file)
+        val embeddedThumbnail = (file.getThumbnailData() as? HeifThumbnail)?.takeIf { !it.hasServerThumbnail }
 
         val (readPipe, writePipe) = ParcelFileDescriptor.createReliablePipe()
 
@@ -466,9 +471,14 @@ class CloudStorageProvider : DocumentsProvider() {
                 runCatching {
                     CacheFileLocks.withLock(outputFile) {
                         val okHttpClient = AccountUtils.getHttpClient(userId.toInt())
-                        val response = DownloadOfflineFileManager.downloadFileResponseAsync(thumbnailUrl, okHttpClient)
+                        val isSaved = if (embeddedThumbnail == null) {
+                            val response = DownloadOfflineFileManager.downloadFileResponseAsync(thumbnailUrl, okHttpClient)
+                            response.isSuccessful && DownloadOfflineFileManager.saveRemoteData(TAG, response, outputFile)
+                        } else {
+                            embeddedThumbnail.extractFromOriginal(okHttpClient)?.let(outputFile::writeBytes) != null
+                        }
 
-                        if (response.isSuccessful && DownloadOfflineFileManager.saveRemoteData(TAG, response, outputFile)) {
+                        if (isSaved) {
                             writeStream.loadFromFile(outputFile)
                         } else if (outputFile.exists()) {
                             writeStream.loadFromFile(outputFile)
@@ -866,7 +876,7 @@ class CloudStorageProvider : DocumentsProvider() {
             file.getMimeType()
         }
 
-        if (file?.isFolder() == false && file.hasThumbnail) {
+        if (file?.isFolder() == false && file.canHaveThumbnail()) {
             flags = flags or DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
         }
 

@@ -34,10 +34,12 @@ import coil3.toUri
 import com.infomaniak.core.auth.networking.AuthHttpClientProvider
 import com.infomaniak.core.network.networking.DefaultHttpClientProvider
 import com.infomaniak.drive.utils.AccountUtils
+import com.infomaniak.drive.utils.heif.HeifLayout
 import com.infomaniak.drive.utils.heif.HeifThumbnailExtractor
 import com.infomaniak.drive.utils.heif.HttpByteRangeSource
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okio.Buffer
 import okio.FileSystem
@@ -69,9 +71,7 @@ class HeifThumbnailFetcher(
     private suspend fun fetchFromOriginal(): FetchResult? {
         if (filesWithoutThumbnail.get(thumbnail.cacheKey) != null) return null
 
-        val bytes = extractionsLimiter.withPermit {
-            HeifThumbnailExtractor(HttpByteRangeSource(thumbnail.originalUrl, getHttpClient())).extract()
-        }
+        val bytes = thumbnail.extractFromOriginal(getHttpClient())
         if (bytes == null) {
             filesWithoutThumbnail.put(thumbnail.cacheKey, Unit)
             return null
@@ -123,25 +123,41 @@ class HeifThumbnailFetcher(
     }
 
     companion object {
-        private const val MAX_PARALLEL_EXTRACTIONS = 4
+        private const val MAX_PARALLEL_EXTRACTIONS = 8
         private const val MAX_REMEMBERED_FILES = 1_000
 
         /** The user whose files are displayed by an [ImageLoader], when it isn't the current one. */
         val userIdKey = Extras.Key<Int?>(default = null)
 
-        /** Leaves some room for the other requests to the server while scrolling. */
         private val extractionsLimiter = Semaphore(MAX_PARALLEL_EXTRACTIONS)
+
+        /** OkHttp only allows 5 requests at a time by default. Having our own queue also leaves room for the other requests. */
+        private val extractionsDispatcher = Dispatcher().apply { maxRequestsPerHost = MAX_PARALLEL_EXTRACTIONS }
+
+        private val lastLayout = HeifLayout()
 
         /** Avoids looking again for a thumbnail that doesn't exist each time the file is scrolled into view. */
         private val filesWithoutThumbnail = LruCache<String, Unit>(MAX_REMEMBERED_FILES)
+
+        /** Returns a small HEIC or JPEG file, or null if there's no thumbnail in the original file. */
+        suspend fun HeifThumbnail.extractFromOriginal(okHttpClient: OkHttpClient): ByteArray? = extractionsLimiter.withPermit {
+            val source = HttpByteRangeSource(originalUrl, okHttpClient.newBuilder().dispatcher(extractionsDispatcher).build())
+            HeifThumbnailExtractor(source, originalSize, lastLayout).extract()
+        }
     }
 }
 
 /** Same as [ImageRequest.Builder.data], for something that comes from [getThumbnailData]. */
 fun ImageRequest.Builder.thumbnailData(data: Any?): ImageRequest.Builder = apply {
     data(data)
-    if (data is HeifThumbnail) {
-        fetcherFactory(HeifThumbnailFetcher.Factory)
-        memoryCacheKey(data.cacheKey)
+    when (data) {
+        is HeifThumbnail -> {
+            fetcherFactory(HeifThumbnailFetcher.Factory)
+            memoryCacheKey(data.cacheKey)
+        }
+        is LocalThumbnail -> {
+            fetcherFactory(LocalThumbnailFetcher.Factory)
+            memoryCacheKey(data.cacheKey)
+        }
     }
 }

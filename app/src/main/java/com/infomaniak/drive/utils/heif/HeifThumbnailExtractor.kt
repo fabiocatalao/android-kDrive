@@ -31,19 +31,43 @@ import okio.ByteString.Companion.encodeUtf8
  * - Samsung phones store it at the end of the file, directly preceded by the thumbnail.
  * - Xiaomi phones have no thumbnail item, but a JPEG one in the Exif metadata.
  *
- * So one or two small reads are enough most of the time.
+ * So one or two small reads are enough most of the time. With a [layout], the files of the phones that store everything at the end
+ * need only one, as soon as another one has been read.
  *
  * Format specification: ISO/IEC 14496-12 (boxes) and ISO/IEC 23008-12 (HEIF).
+ *
+ * @param fileSize The size of the file, or null if it's unknown.
+ * @param layout What is known about the files that have already been read. Share it between the files that look alike.
  */
-class HeifThumbnailExtractor(source: ByteRangeSource) {
+class HeifThumbnailExtractor(
+    source: ByteRangeSource,
+    private val fileSize: Long? = null,
+    private val layout: HeifLayout = HeifLayout(),
+) {
 
     private val reader = BufferedRangeReader(source)
 
     /** Returns a standalone HEIC or JPEG file that only contains the thumbnail, or null if there's none that can be used. */
     suspend fun extract(): ByteArray? = try {
-        findMeta()?.let { meta -> extractThumbnailItem(meta) ?: extractExifThumbnail(meta) }
+        (findMetaAtTheEnd() ?: findMeta())?.let { meta -> extractThumbnailItem(meta) ?: extractExifThumbnail(meta) }
     } catch (_: MalformedHeifException) {
         null
+    }
+
+    /** Reads the end of the file directly, when that's where the index of the previous file was. */
+    private suspend fun findMetaAtTheEnd(): HeifMeta? {
+        val tailLength = minOf(layout.tailLength.toLong(), fileSize ?: 0L).toInt()
+        if (fileSize == null || tailLength <= 0) return null
+
+        val tailStart = fileSize - tailLength
+        val tail = reader.readAvailable(tailStart, tailLength)
+        return tail.findPictureMetas().firstNotNullOfOrNull { (position, content) ->
+            try {
+                HeifMeta.parse(content, offset = tailStart + position)
+            } catch (_: MalformedHeifException) {
+                null // Only looked like an index
+            }
+        }
     }
 
     private suspend fun findMeta(): HeifMeta? {
@@ -64,7 +88,7 @@ class HeifThumbnailExtractor(source: ByteRangeSource) {
 
             if (type == "meta") {
                 if (boxSize > MAX_META_SIZE) return null
-                return HeifMeta.parse(reader.read(position + headerSize, (boxSize - headerSize).toInt()))
+                return HeifMeta.parse(reader.read(position + headerSize, (boxSize - headerSize).toInt()), offset = position)
             }
             position += boxSize
         }
@@ -84,6 +108,7 @@ class HeifThumbnailExtractor(source: ByteRangeSource) {
         // Some cameras embed several sizes, take the smallest one that still looks good in a grid
         val thumbnail = candidates.find { it.longSide >= GOOD_ENOUGH_LONG_SIDE } ?: candidates.lastOrNull() ?: return null
         val data = reader.read(thumbnail.location.offset, thumbnail.location.length.toInt()).toByteArray()
+        fileSize?.let { layout.update(fileSize = it, firstNeededByte = minOf(meta.offset, thumbnail.location.offset)) }
 
         return when (thumbnail.type) {
             JPEG_ITEM -> buildJpeg(data, meta.primaryRotation)
@@ -157,6 +182,34 @@ class HeifThumbnailExtractor(source: ByteRangeSource) {
     }
 }
 
+/** Remembers where the last file had its index and its thumbnail, because the next one often comes from the same phone. */
+class HeifLayout {
+
+    /** How much of the end of the file contains both of them, or 0 if they aren't there. */
+    @Volatile
+    internal var tailLength = 0
+        private set
+
+    internal fun update(fileSize: Long, firstNeededByte: Long) {
+        if (firstNeededByte < BEGINNING_SIZE) {
+            tailLength = 0
+            return
+        }
+        // Otherwise it's an exception, like the pictures that are followed by a video: keep what is known about the others
+        val neededLength = fileSize - firstNeededByte
+        if (neededLength in 1..MAX_TAIL_LENGTH) {
+            // The size of the thumbnail depends on the picture, so keep some margin
+            tailLength = (neededLength + neededLength / 2).coerceIn(MIN_TAIL_LENGTH, MAX_TAIL_LENGTH).toInt()
+        }
+    }
+
+    private companion object {
+        const val BEGINNING_SIZE = 16L * 1_024L
+        const val MIN_TAIL_LENGTH = 48L * 1_024L
+        const val MAX_TAIL_LENGTH = 192L * 1_024L
+    }
+}
+
 /** Keeps what has already been read, because the next part that is needed is usually next to the previous one. */
 private class BufferedRangeReader(private val source: ByteRangeSource) {
 
@@ -173,13 +226,20 @@ private class BufferedRangeReader(private val source: ByteRangeSource) {
         find(offset, length)?.let { return it }
         if (chunks.size >= MAX_READS) throw MalformedHeifException()
 
-        val start = if (chunks.isEmpty()) 0L else (offset - before).coerceAtLeast(0L)
+        val start = (offset - before).coerceAtLeast(0L)
         val end = offset + maxOf(length, after, MIN_READ_SIZE)
-        // The very first read is at the beginning of the file, no need to read more than the minimum
-        val readLength = if (chunks.isEmpty()) MIN_READ_SIZE else (end - start).toInt()
+        // At the beginning of the file, no need to read more than the minimum
+        val readLength = if (offset == 0L) MIN_READ_SIZE else (end - start).toInt()
         chunks += Chunk(start, source.read(start, readLength))
 
         return find(offset, length) ?: throw MalformedHeifException()
+    }
+
+    /** Returns up to [length] bytes, or fewer if the file ends before. */
+    suspend fun readAvailable(offset: Long, length: Int): ByteView {
+        val bytes = source.read(offset, length)
+        chunks += Chunk(offset, bytes)
+        return ByteView(bytes, 0, bytes.size)
     }
 
     private fun find(offset: Long, length: Int): ByteView? {
@@ -189,7 +249,7 @@ private class BufferedRangeReader(private val source: ByteRangeSource) {
     }
 
     private companion object {
-        const val MAX_READS = 5
+        const val MAX_READS = 6
         const val MIN_READ_SIZE = 16 * 1_024
     }
 }
@@ -200,6 +260,7 @@ private class HeifBox(val type: String, val content: ByteView)
 
 /** The parts of the `meta` box that are needed to find a thumbnail. */
 private class HeifMeta(
+    val offset: Long,
     primaryId: Long,
     val thumbnailIds: List<Long>,
     val itemTypes: Map<Long, String>,
@@ -217,7 +278,8 @@ private class HeifMeta(
 
     companion object {
 
-        fun parse(content: ByteView): HeifMeta {
+        /** @param offset Where the box starts in the file. */
+        fun parse(content: ByteView, offset: Long): HeifMeta {
             val boxes = content.boxes(FULL_BOX_HEADER_SIZE)
             fun box(type: String) = boxes.find { it.type == type }?.content
 
@@ -225,6 +287,7 @@ private class HeifMeta(
             val itemProperties = box("iprp")?.boxes().orEmpty()
 
             return HeifMeta(
+                offset = offset,
                 primaryId = primaryId,
                 thumbnailIds = box("iref")?.let { parseThumbnailIds(it, primaryId) }.orEmpty(),
                 itemTypes = box("iinf")?.let(::parseItemTypes).orEmpty(),
@@ -332,6 +395,21 @@ private class ByteView(private val bytes: ByteArray, private val start: Int, pri
         }
     }
 
+    /**
+     * Looks for what could be the index of a picture when its position is unknown, and returns its position and its content.
+     * It always starts with a `hdlr` box that tells it's about a picture, unlike the one of a video.
+     */
+    fun findPictureMetas(): Sequence<Pair<Int, ByteView>> = sequence {
+        for (position in 0..end - start - PICTURE_META_MIN_SIZE) {
+            if (bytes[start + position + 4] != 'm'.code.toByte()) continue // Much faster than reading the whole type
+            val isPictureMeta = ascii(position + 4) == "meta" && ascii(position + 16) == "hdlr" && ascii(position + 28) == "pict"
+            val size = uint(position)
+            if (isPictureMeta && size >= PICTURE_META_MIN_SIZE && position + size <= end - start) {
+                yield(position to ByteView(bytes, start + position + BOX_HEADER_SIZE, start + position + size.toInt()))
+            }
+        }
+    }
+
     private fun checkBounds(offset: Int, length: Int) {
         if (offset < 0 || length < 0 || start.toLong() + offset + length > end) throw MalformedHeifException()
     }
@@ -345,6 +423,7 @@ private class MalformedHeifException : Exception()
 private const val BOX_HEADER_SIZE = 8
 private const val LARGE_BOX_HEADER_SIZE = 16
 private const val FULL_BOX_HEADER_SIZE = 4 // Version and flags
+private const val PICTURE_META_MIN_SIZE = 32 // Up to the type of the `hdlr` box, included
 
 //region Output files
 /** The properties needed to decode the thumbnail and to display it in the right orientation and colors. */
